@@ -1,159 +1,39 @@
-# cp2024spb-rzd
+**English** · [Русский](README.ru.md)
 
-[Преобразование каталога товаров ОАО «РЖД»](https://lk.hacks-ai.ru/event/1077380/case)
+# Making the Russian Railways catalog searchable
 
-сабмит находится в /results/answer_dump.xlsx
+A summer safety vest and a winter one can share the same product classification code. We used product names to group similar items and turn details such as season, size and material into columns a buyer could filter.
 
-1.	Ссылка на открытый репозиторий с исходным кодом https://github.com/gulldan/cp2024spb-rzd
-2.	Ссылка на презентацию https://drive.google.com/file/d/13QVEvCmamU9xvgb_4q0YPfLK6ZtJtAxQ 
-3.	Ссылка на прототип (ссылка на гит/ссылка на облако) - https://github.com/gulldan/cp2024spb-rzd 
-4. Ссылка на информацию по кейсу https://lodmedia.hb.bizmrg.com/cases/1144863/%D0%A0%D0%96%D0%94_%D0%9A%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3.zip
-5.	Ссылка на датасет https://lodmedia.hb.bizmrg.com/case_files/1144863/train_dataset_train%20%D1%80%D0%B6%D0%B4%20%D0%BA%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3.zip
-6. Дополнительные фаилы https://drive.google.com/drive/folders/1lDGBOYgCMRmCBaYRJ2u174OfH3bjmC_P
+Our team, KvadricepsAI, took **second place** in the [Russian Railways challenge at Digital Breakthrough 2024](https://lk.hacks-ai.ru/event/1077380/case).
 
-# Технический отчет
+[Team slides · PDF in Russian](https://drive.google.com/file/d/13QVEvCmamU9xvgb_4q0YPfLK6ZtJtAxQ/view) · [Submitted workbook · XLSX](results/answer_dump.xlsx) · [Python code](pipeline.py)
 
-**Пайплайн для обработки базы данных представлен в файле pipeline.py**
+## What's in the workbook
 
-# Основная суть классов ClusterPipe и LLM
+The [saved submission](results/answer_dump.xlsx) covers **71 distinct product codes in 10 groups**, all under OKPD2 code `14.12.30.131`. Here are three of those groups.
 
-## Введение
+| Product group | Items |
+| --- | ---: |
+| Summer safety vests | 10 |
+| Winter safety vests for men | 3 |
+| Aprons | 3 |
 
-Классы `ClusterPipe` и `LLM` предназначены для обработки и анализа текстовых данных с использованием вложений и языковых моделей. `ClusterPipe` занимается кластеризацией текстовых данных, а `LLM` используется для генерации текстовых ответов на основе языковой модели. Класс `PipelineManager` интегрирует оба класса для управления всем конвейером.
+The first five columns give the original product code (СКМТР), name, marking, assigned group and classification code. The remaining columns vary by group. Some attribute names still differ only by a leading space, so trim the headers before aggregating the results.
 
-## Класс ClusterPipe
+## How we chose the columns
 
-### Основная суть
+1. In [pipeline.py](pipeline.py), `ClusterPipe` encodes the text with `intfloat/multilingual-e5-small`. HDBSCAN groups similar entries within each OKPD2 product category.
+2. `PipelineManager` passes a sample of the group to `IlyaGusev/saiga_gemma2_9b`. The model suggests a group name and a set of attributes. For a vest, that might include the season and fabric.
+3. The model extracts values for each item. The export keeps the product code, original name, marking, group and OKPD2 category alongside those values. Missing values appear as `NODATA`.
 
-Класс `ClusterPipe` предназначен для кластеризации текстовых данных с использованием вложений, сгенерированных из предобученной модели. Основные шаги включают:
+[Exploring the catalog](research/EDA.ipynb) · [Choosing attributes](llm/llm_for_params_fields.ipynb) · [Separate supplier data parser · Russian](parser/README.md)
 
-1. **Инициализация**:
-   - Загрузка путей к наборам данных MTR и labels, а также имя предобученной модели.
-   - Инициализация токенизатора и модели.
+## Before running the code
 
-2. **Загрузка данных**:
-   - Загрузка данных из указанных путей.
+The [workbook](results/answer_dump.xlsx) is the quickest way to inspect the result. The script runs the experiment even on import, uses CUDA and overwrites local files, including the workbook. Use a fresh working copy and review the [dependencies](req.txt) first.
 
-3. **Подготовка текстов**:
-   - Подготовка текстов для вложений путем добавления префикса.
+The code uses a different example from the saved workbook. It processes **cluster 9 in category 10.20.25.190**. The clustering step writes `data/e5_small_clusters_v2.parquet`, while the example reads the separate `data/e5_small_clustered_data_v2.parquet`. Check both paths before trying to reproduce a run.
 
-4. **Генерация вложений**:
-   - Генерация вложений для текстов пакетами.
+[Challenge brief · ZIP](https://lodmedia.hb.bizmrg.com/cases/1144863/%D0%A0%D0%96%D0%94_%D0%9A%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3.zip) · [Challenge data · ZIP](https://lodmedia.hb.bizmrg.com/case_files/1144863/train_dataset_train%20%D1%80%D0%B6%D0%B4%20%D0%BA%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3.zip) · [Additional files](https://drive.google.com/drive/folders/1lDGBOYgCMRmCBaYRJ2u174OfH3bjmC_P)
 
-5. **Сохранение и загрузка вложений**:
-   - Сохранение и загрузка вложений в файл Parquet.
-
-6. **Подготовка данных для кластеризации**:
-   - Подготовка данных для кластеризации путем добавления столбцов "ОКПД2" и "код СКМТР".
-
-7. **Кодирование меток**:
-   - Кодирование столбца "ОКПД2" с использованием кодировщика меток.
-
-8. **Заполнение пропущенных значений**:
-   - Заполнение пропущенных значений с использованием KNNImputer.
-
-9. **Кластеризация данных**:
-   - Кластеризация данных для каждого уникального значения "ОКПД2" и сохранение сгруппированных данных в файл Parquet.
-
-10. **Сохранение и загрузка сгруппированных данных**:
-    - Сохранение и загрузка сгруппированных данных в файл Parquet.
-
-11. **Фильтрация кластеров**:
-    - Фильтрация сгруппированных данных для возврата DataFrame, содержащего только строки, принадлежащие определенному кластеру и идентификатору OKPD2.
-
-## Класс LLM
-
-### Основная суть
-
-Класс `LLM` используется для генерации текстовых ответов на основе языковой модели. Основные шаги включают:
-
-1. **Инициализация**:
-   - Загрузка имени модели и инициализация токенизатора и модели.
-
-2. **Подготовка промпта**:
-   - Подготовка промпта в формате, требуемом моделью.
-
-3. **Генерация ответа**:
-   - Генерация ответа от модели LLM на основе заданного промпта.
-
-4. **Обработка сообщения**:
-   - Обработка сообщения для генерации ответа от модели LLM.
-
-## Класс PipelineManager
-
-### Основная суть
-
-Класс `PipelineManager` интегрирует функциональность классов `ClusterPipe` и `LLM` для управления всем конвейером. Основные шаги включают:
-
-1. **Инициализация**:
-   - Создание экземпляра класса `PipelineManager`, указав экземпляры `ClusterPipe` и `LLM`.
-
-2. **Получение кластера**:
-   - Получение кластера по номеру кластера и идентификатору OKPD2.
-
-3. **Получение названия кластера**:
-   - Генерация названия кластера с использованием модели LLM.
-
-4. **Обработка кластера**:
-   - Обработка кластера для генерации названия кластера, свойств и парсинга свойств товаров.
-
-5. **Обработка OKPD**:
-   - Обработка всех кластеров для заданного идентификатора OKPD2.
-
-## Заключение
-
-Классы `ClusterPipe` и `LLM` предоставляют мощные инструменты для кластеризации текстовых данных и генерации текстовых ответов. Класс `PipelineManager` интегрирует их функциональность для создания полного конвейера обработки данных. Эти классы могут быть использованы для различных задач, связанных с анализом текстовых данных и генерацией текстовых ответов.
-
-# Parser
-
-## **Пошаговый алгоритм работы парсера**
-
-1. **Инициализация**:
-
-   - Настраивается логирование для отслеживания процесса выполнения скрипта.
-   - Определяются глобальные переменные и списки URL сайтов для поиска.
-
-2. **Чтение данных**:
-
-   - Загружается файл `MTR.parquet` с помощью Polars.
-   - Отфильтровываются записи, где поле `'Параметры'` пустое.
-
-3. **Цикл обработки товаров**:
-
-   - Для каждого товара из отфильтрованного списка:
-     - Проверяется наличие выходного файла в папке `output`. Если файл уже существует, товар пропускается.
-     - Извлекаются `'Наименование'`, `'Маркировка'` и `'код СКМТР'`.
-     - Формируется поисковый запрос на основе длины полей `'Наименование'` и `'Маркировка'`.
-     - Если поисковый запрос пустой, создается пустой JSON-файл, и скрипт переходит к следующему товару.
-
-4. **Выполнение поиска и сбор ссылок**:
-
-   - Инициализируется браузер с помощью Playwright и настраивается stealth-режим.
-   - Выполняется поиск в Google с использованием поискового запроса и ограничением по сайтам.
-   - Если результатов нет, выполняется повторный поиск без ограничения по сайтам.
-   - Собираются ссылки на первые `n` результатов (по умолчанию 7).
-
-5. **Обработка ссылок**:
-
-   - Каждая ссылка обрабатывается асинхронно:
-     - Переход по ссылке с учетом таймаутов.
-     - Эмуляция пользовательского взаимодействия для обхода возможных защит на сайте.
-     - Извлечение характеристик товара с помощью парсинга контента страницы.
-     - Сохранение результатов во временный JSON-файл с именем, включающим `'код СКМТР'` и индекс ссылки.
-
-6. **Объединение результатов**:
-
-   - После обработки всех ссылок характеристики объединяются в один словарь.
-   - Используется функция похожести строк из библиотеки rapidfuzz для объединения характеристик с похожими названиями.
-
-7. **Сохранение окончательных данных**:
-
-   - Объединенные характеристики сохраняются в файл JSON в папке `output`, имя файла соответствует `'код СКМТР'`.
-   - Если характеристики не найдены, создается пустой JSON-файл.
-
-8. **Очистка и завершение**:
-
-   - Удаляются временные файлы, созданные при обработке ссылок.
-   - Закрывается браузер и освобождаются ресурсы.
-
-Более подробная информация лежт в папке parser README.md
+Check the organizers’ terms before reusing the catalog data.
